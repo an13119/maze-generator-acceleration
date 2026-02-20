@@ -1,0 +1,137 @@
+name: Build and Test
+
+on: [push, workflow_dispatch]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Test if the Correct '.gitignore' File is Present
+      run: |
+        # Check '.gitignore'
+        if [ ! -f '.gitignore' ]
+        then
+          echo -e "The '.gitignore' file is missing."
+          exit 1
+        fi
+        if ! grep --quiet --fixed-strings '*.pbm' '.gitignore'
+        then
+          echo -e 'The '\''.gitignore'\'' file does not have the `*.pbm` file type.'
+          exit 1
+        fi
+        if ! grep --quiet --fixed-strings -x 'maze' '.gitignore'
+        then
+          echo -e 'The '\''.gitignore'\'' file does not have the `maze` file to ignore.'
+          exit 1
+        fi
+        if ! grep --quiet --fixed-strings 'maze_optimized' '.gitignore'
+        then
+          echo -e 'The '\''.gitignore'\'' file does not have the `maze_optimized` file to ignore.'
+          exit 1
+        fi
+
+    - name: Test if the 'maze.c' File is Present and Correct
+      run: |
+        # Check 'maze.c'
+        if [ ! -f 'maze.c' ]
+        then
+          echo -e "The 'maze.c' solution file is missing."
+          exit 1
+        fi
+        HASH_OUTPUT="$(sha256sum 'maze.c')"
+        CORRECT_HASH_OUTPUT='aa4fc06cb3cbb738037b79a7502bd9c9b40e57bc3a167e237a1c25d1d1afd0f3  maze.c'
+        if [ "$HASH_OUTPUT" != "$CORRECT_HASH_OUTPUT" ]
+        then
+          echo -e "The 'maze.c' solution file was modified. You should NOT modify the unoptimized 'maze.c' file."
+          exit 1
+        fi
+
+    - name: Test if the 'maze_optimized.c' File is Present
+      run: |
+        # Check 'maze_optimized.c'
+        if [ ! -f 'maze_optimized.c' ]
+        then
+          echo -e "The 'maze_optimized.c' solution file is missing."
+          exit 1
+        fi
+        HASH_OUTPUT="$(sha256sum 'maze_optimized.c')"
+        INCORRECT_HASH_OUTPUT='aa4fc06cb3cbb738037b79a7502bd9c9b40e57bc3a167e237a1c25d1d1afd0f3  maze_optimized.c'
+        if [ "$HASH_OUTPUT" = "$INCORRECT_HASH_OUTPUT" ]
+        then
+          echo -e "The 'maze_optimized.c' solution file is the same as the original 'maze.c' file. You should modify the 'maze_optimized.c' file."
+          exit 1
+        fi
+
+    - name: Compile with Clang the Unoptimized Program
+      run: |
+        # Compile 'maze.c'
+        clang -O3 -o 'maze' 'maze.c' -lm
+
+    - name: Compile with Clang the Optimized Program
+      run: |
+        # Compile 'maze_optimized.c'
+        clang -O3 -o 'maze_optimized' 'maze_optimized.c' -lm
+
+    - name: Run and Test with a Small Maze
+      run: |
+        # Run and Test `maze` and `maze_optimized`
+        ./maze 32 32 'maze.pbm'
+        if [ $? -ne 0 ]
+        then
+          echo -e "The program 'maze' failed to run successfully."
+          exit 1
+        fi
+        if [ ! -f 'maze.pbm' ]
+        then
+          echo -e "The program 'maze' failed to generate the output file 'maze.pbm'."
+          exit 1
+        fi
+
+        ./maze_optimized 32 32 'maze_optimized.pbm'
+        if [ $? -ne 0 ]
+        then
+          echo -e "The program 'maze_optimized' failed to run successfully."
+          exit 1
+        fi
+        if [ ! -f 'maze_optimized.pbm' ]
+        then
+          echo -e "The program 'maze_optimized' failed to generate the output file 'maze_optimized.pbm'."
+          exit 1
+        fi
+
+        if ! diff --strip-trailing-cr 'maze_optimized.pbm' 'maze.pbm' &>/dev/null
+        then
+          echo -e "The program 'maze_optimized' failed to generate the correct output (at least a single or more characters are not exact).\n\n" \
+                  'The program output:\n\n'     \
+                  '```\n'                       \
+                  "$(cat 'maze_optimized.pbm')" \
+                  '\n```\n\n'                   \
+                  'The correct output:\n\n'     \
+                  '```\n'                       \
+                  "$(cat 'maze.pbm')"           \
+                  '\n```\n\n'                   \
+                  'The diff:\n\n'               \
+                  '```diff' | sed 's/^ *//g'
+          diff --strip-trailing-cr 'maze_optimized.pbm' 'maze.pbm'
+          echo -e '\n```\n' | sed 's/^ *//g'
+          exit 1
+        fi
+
+        echo -e "The program 'maze_optimized' successfully generated the correct output."
+
+    - name: Send Code for Further Offline Benchmarking
+      run: |
+        # Send 'maze_optimized' for Benchmarking
+        REPO_NAME="${{ github.repository }}"
+        COMMIT_SHA="${{ github.sha }}"
+        curl -X POST "http://control.auca.space:5555/check?repo=$REPO_NAME&commit=$COMMIT_SHA" \
+             -H "Content-Type: text/plain"                          \
+             -H "Authorization: Bearer ${{ secrets.SUBMIT_TOKEN }}" \
+             --data-binary "@maze_optimized.c"
