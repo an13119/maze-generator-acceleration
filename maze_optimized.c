@@ -1,3 +1,4 @@
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,7 +10,6 @@
 typedef struct node
 {
     size_t x, y;
-    struct node *next;
 } node_t;
 
 int main(int argc, char *argv[])
@@ -18,8 +18,8 @@ int main(int argc, char *argv[])
 
     FILE *output_fd = NULL;
 
-    uint8_t **maze = NULL;
-    int **visited = NULL;
+    uint8_t *maze = NULL;
+    int *visited = NULL;
     node_t *stack = NULL;
 
     srand(0); // NOLINT(cert-msc51-cpp), we want a predictable sequence
@@ -72,80 +72,58 @@ int main(int argc, char *argv[])
         goto end;
     }
 
-    maze = malloc(maze_width_with_walls * sizeof(maze));
+    size_t maze_size = maze_width_with_walls * maze_height_with_walls;
+    maze = malloc(maze_size * sizeof(*maze));
     if (!maze) {
         perror("Failed to allocate memory to store columns of the maze");
 
         status = EXIT_FAILURE;
         goto end;
     }
-    for (size_t x = 0; x < maze_width_with_walls; ++x) {
-        maze[x] = malloc(maze_height_with_walls * sizeof(*maze));
-        if (!maze[x]) {
-            perror("Failed to allocate memory to store a column of the maze");
-
-            status = EXIT_FAILURE;
-            goto end;
-        }
-
-        for (size_t y = 0; y < maze_height_with_walls; ++y) {
-            maze[x][y] = 1;
-        }
+    for (size_t i = 0; i < maze_size; ++i) {
+         maze[i] = 1;
     }
 
-    visited = malloc(maze_width * sizeof(*visited));
+    size_t visited_path_size = maze_width * maze_height;
+    visited = calloc(visited_path_size, sizeof(*visited));
     if (!visited) {
         perror("Failed to allocate memory to store columns of the visited cell flags");
 
         status = EXIT_FAILURE;
         goto end;
     }
-    for (size_t x = 0; x < maze_width; ++x) {
-        visited[x] = calloc(maze_height, sizeof(**visited));
-        if (!visited[x]) {
-            perror("Failed to allocate memory to store a column of the visited cell flags");
-
-            status = EXIT_FAILURE;
-            goto end;
-        }
-    }
 
     long neighbour_dx[] = {  0, 1, 0, -1 };
     long neighbour_dy[] = { -1, 0, 1,  0 };
     long curr_x = 0, curr_y = 0;
 
-    stack = malloc(sizeof(*stack));
+    stack = malloc(visited_path_size * sizeof(*stack));
+    size_t stack_top = 0;
     if (!stack) {
         perror("Failed to allocate memory to store the backtracking stack");
 
         status = EXIT_FAILURE;
         goto end;
     }
-    node_t *node = malloc(sizeof(*node));
-    if (!node) {
-        perror("Failed to allocate memory to store a node of the backtracking stack");
 
-        status = EXIT_FAILURE;
-        goto end;
-    }
-    node->x = curr_x; node->y = curr_y;
-    node->next = NULL; stack->next = node;
-    visited[curr_x][curr_y] = 1;
-    maze[1 + curr_x * 2][1 + curr_y * 2] = 0;
+    stack[stack_top].x = 0;
+    stack[stack_top].y = 0;
+    stack_top++;
+    visited[0] = 1;
+    maze[1 * maze_width_with_walls + 1] = 0;
 
-    node_t *popped_node = NULL;
-    while (stack->next != NULL) {
-        popped_node = stack->next;
-        stack->next = popped_node->next;
+    while (stack_top > 0) {
+        stack_top--;
+        node_t popped = stack[stack_top];
 
         long unvisited_dx[4]; long unvisited_dy[4];
         size_t unvisited = 0;
         for (size_t i = 0; i < 4; ++i) {
-            curr_x = (long) popped_node->x + neighbour_dx[i];
-            curr_y = (long) popped_node->y + neighbour_dy[i];
+            curr_x = (long) popped.x + neighbour_dx[i];
+            curr_y = (long) popped.y + neighbour_dy[i];
             if (curr_x >= 0 && curr_x < (long) maze_width  &&
                 curr_y >= 0 && curr_y < (long) maze_height &&
-                    !visited[curr_x][curr_y]) {
+                    !visited[curr_y * maze_width + curr_x]) {
                 unvisited_dx[unvisited] = neighbour_dx[i];
                 unvisited_dy[unvisited] = neighbour_dy[i];
                 ++unvisited;
@@ -153,72 +131,38 @@ int main(int argc, char *argv[])
         }
 
         if (unvisited > 0) {
-            popped_node->next = stack->next;
-            stack->next = popped_node;
+            stack[stack_top].x = popped.x;
+            stack[stack_top].y = popped.y;
+            stack_top++;
 
             size_t i = rand() % unvisited; // NOLINT(cert-msc50-cpp)
-            curr_x = (long) popped_node->x + unvisited_dx[i];
-            curr_y = (long) popped_node->y + unvisited_dy[i];
+            curr_x = (long) popped.x + unvisited_dx[i];
+            curr_y = (long) popped.y + unvisited_dy[i];
 
-            node = malloc(sizeof(*node));
-            if (!node) {
-                perror("Failed to allocate memory to store a node of the backtracking stack");
+            stack[stack_top].x = curr_x;
+            stack[stack_top].y = curr_y;
+            stack_top++;
 
-                status = EXIT_FAILURE;
-                goto end;
-            }
-            node->x = curr_x; node->y = curr_y;
-            node->next = stack->next; stack->next = node;
-            visited[curr_x][curr_y] = 1;
-            maze[1 + curr_x * 2][1 + curr_y * 2] = 0;
+            visited[curr_y * maze_width + curr_x] = 1;
+            maze[(1 + curr_y * 2) * maze_width_with_walls + (1 + curr_x * 2)] = 0;
 
-            size_t wall_x = (1 + popped_node->x * 2) + unvisited_dx[i];
-            size_t wall_y = (1 + popped_node->y * 2) + unvisited_dy[i];
-            maze[wall_x][wall_y] = 0;
-        } else {
-            free(popped_node);
-            popped_node = NULL;
-        }
+            size_t wall_x = (1 + popped.x * 2) + unvisited_dx[i];
+            size_t wall_y = (1 + popped.y * 2) + unvisited_dy[i];
+            maze[wall_y * maze_width_with_walls + wall_x] = 0;
+        } 
     }
 
     for (size_t y = 0; y < maze_height_with_walls; ++y) {
         for (size_t x = 0; x < maze_width_with_walls; ++x) {
-            fprintf(output_fd, "%d ", (int) maze[x][y]);
+            fprintf(output_fd, "%d ", (int) maze[y * maze_width_with_walls + x]);
         }
         fputs("\n", output_fd);
     }
 
 end:
-    if (stack) {
-        while ((node = stack->next) != NULL) {
-            stack->next = node->next;
-            free(node);
-        }
-        free(stack);
-        stack = NULL;
-    }
-
-    if (visited) {
-        for (size_t x = 0; x < maze_width; ++x) {
-            if (visited[x]) {
-                free(visited[x]);
-                visited[x] = NULL;
-            }
-        }
-        free(visited);
-        visited = NULL;
-    }
-
-    if (maze) {
-        for (size_t x = 0; x < maze_width_with_walls; ++x) {
-            if (maze[x]) {
-                free(maze[x]);
-                maze[x] = NULL;
-            }
-        }
-        free(maze);
-        maze = NULL;
-    }
+    free(stack);
+    free(visited);
+    free(maze);
 
     if (output_fd) {
         fclose(output_fd);
@@ -227,3 +171,5 @@ end:
 
     return status;
 }
+
+
