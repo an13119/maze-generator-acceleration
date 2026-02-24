@@ -1,4 +1,3 @@
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,6 +20,8 @@ int main(int argc, char *argv[])
     uint8_t *maze = NULL;
     int *visited = NULL;
     node_t *stack = NULL;
+
+    char *output = NULL;
 
     srand(0); // NOLINT(cert-msc51-cpp), we want a predictable sequence
 
@@ -149,20 +150,29 @@ int main(int argc, char *argv[])
             size_t wall_x = (1 + popped.x * 2) + unvisited_dx[i];
             size_t wall_y = (1 + popped.y * 2) + unvisited_dy[i];
             maze[wall_y * maze_width_with_walls + wall_x] = 0;
-        } 
+        }
     }
 
+    output = malloc(maze_size * 2 + maze_height_with_walls);
+    size_t count = 0;
     for (size_t y = 0; y < maze_height_with_walls; ++y) {
         for (size_t x = 0; x < maze_width_with_walls; ++x) {
-            fprintf(output_fd, "%d ", (int) maze[y * maze_width_with_walls + x]);
+            output[count] = '0' + maze[y * maze_width_with_walls + x];
+            count++;
+            output[count] = ' ';
+            count++;
         }
-        fputs("\n", output_fd);
+        output[count] = '\n';
+        count++;
     }
+
+    fwrite(output, 1, count, output_fd);
 
 end:
     free(stack);
     free(visited);
     free(maze);
+    free(output);
 
     if (output_fd) {
         fclose(output_fd);
@@ -171,5 +181,3 @@ end:
 
     return status;
 }
-
-
